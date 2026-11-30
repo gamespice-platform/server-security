@@ -1,0 +1,25 @@
+# Runtime scripts checked by gs-ci scripts/check-gd-perf.py (tools/gd_perf_lint.py).
+# One fnmatch glob per line over tracked paths. Baseline: ci/efficiency/gd-perf.tsv (shrink only).
+addons/gs_server_security/anticheat/gs_anticheat.gd
+addons/gs_server_security/anticheat/gs_anticheat_config.gd
+addons/gs_server_security/anticheat/gs_anticheat_event.gd
+addons/gs_server_security/banlist/gs_ban_feed.gd
+addons/gs_server_security/banlist/gs_ban_feeds.gd
+addons/gs_server_security/banlist/gs_ban_index.gd
+addons/gs_server_security/console/gs_security_commands.gd
+addons/gs_server_security/core/gs_security_action.gd
+addons/gs_server_security/core/gs_security_config.gd
+addons/gs_server_security/core/gs_security_config_base.gd
+addons/gs_server_security/core/gs_security_event.gd
+addons/gs_server_security/core/gs_security_policy.gd
+addons/gs_server_security/core/gs_security_rule.gd
+addons/gs_server_security/core/gs_security_step.gd
+addons/gs_server_security/core/gs_security_subject.gd
+addons/gs_server_security/core/gs_security_window.gd
+addons/gs_server_security/gs_server_security_plugin.gd
+addons/gs_server_security/runtime/gs_security_ledger.gd
+addons/gs_server_security/runtime/gs_security_manager.gd
+addons/gs_server_security/watch/gs_security_watch.gd
+
+# Run once or per event (specs, validation, parsing, serialization), not per frame:
+cold+: ^(from_.*|to_.*|describe.*|specs|cvar_specs|set_cvar|follow_cvars|validate.*|parse_.*|_parse_.*|serialize.*|deserialize.*|save.*|_save.*|open.*|close.*|start.*|stop.*|connect.*|disconnect.*)$
