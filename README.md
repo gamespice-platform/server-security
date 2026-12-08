@@ -8,7 +8,19 @@ A GameSpice addon under the MIT licence, built with Claude Code. Run `examples/s
 
 Every rule starts in dry run. It counts, logs and fills in `sec_status`, and punishes nobody until you say so. Run it for a week, read `sec_status`, then set `sv_security_dryrun 0`. An addon that punishes an existing community on thresholds nobody chose gets uninstalled after the first false positive.
 
-## Install
+## What it does
+
+| Feature | State |
+| --- | --- |
+| Rules that count events per account, address or both and escalate: warn, gag, mute, kick, ban | Works, every rule starts in dry run |
+| Event sources: chat, connections, authentication | Works |
+| Anti-cheat detections: impossible (re-simulated) and suspicious (accumulate, warn admins) | Works, thresholds untuned |
+| Movement re-simulation against your controller (`movement_reference`) | Works, you supply the function |
+| External ban lists, merged, cached and checked on every join | Works |
+| Console commands: `sec_why`, `sec_forget`, `sec_status`, `sec_rules`, `sec_rule`, `sec_log` | Works |
+| Client-side anti-cheat; finding a well-written wallhack | Not provided |
+
+## Install / Getting started
 
 1. Get [Godot 4.7](https://godotengine.org/download).
 2. Either use [GameSpice Bootstrap](https://github.com/gamespice-platform/bootstrap), which clones every project and links the addons, or copy `addons/gs_server_security/`, [GameSpice Core](https://github.com/gamespice-platform/core)'s `addons/gs_core/` and [GameSpice Server](https://github.com/gamespice-platform/server)'s `addons/gs_server/` into your project and enable gs-server-security in *Project > Project Settings > Plugins*.
@@ -137,6 +149,14 @@ With GameSpice Moderation a gag is a stored, expiring, revocable record that sur
 ## Testing
 
 Import the project once, then run `examples/security_selftest.tscn` headless with Godot.
+
+## Documentation
+
+- [`docs/anticheat.md`](docs/anticheat.md): Anti-cheat: the line down the middle.
+- [`docs/ban-feeds.md`](docs/ban-feeds.md): External ban lists.
+- [`docs/history.md`](docs/history.md): History.
+- [`docs/rationale.md`](docs/rationale.md): Reasoning moved out of code comments.
+- [`docs/rules.md`](docs/rules.md): The rule engine.
 
 ## Used by
 
