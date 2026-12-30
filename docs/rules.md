@@ -1,3 +1,5 @@
+<p align="right"><a href="README.md">← Back to docs</a></p>
+
 # The rule engine
 
 One engine for chat, connections, authentication, the remote console and anti-cheat; how it counts, when it acts, and what it acts through. Anti-cheat's own rules are [anticheat.md](anticheat.md); external ban lists are [ban-feeds.md](ban-feeds.md).

@@ -1,3 +1,5 @@
+<p align="right"><a href="README.md">← Back to docs</a></p>
+
 # External ban lists
 
 `GSBanFeeds` registers as `gs_ban_source`, the seam GameSpice Server already asks on every admission, so nothing in GameSpice Server changes.

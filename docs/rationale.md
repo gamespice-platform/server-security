@@ -1,3 +1,5 @@
+<p align="right"><a href="README.md">← Back to docs</a></p>
+
 # Reasoning moved out of code comments
 
 Short versions of what the source comments used to carry in full; each is a decision a later edit should not undo.

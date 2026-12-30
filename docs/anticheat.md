@@ -1,3 +1,5 @@
+<p align="right"><a href="README.md">← Back to docs</a></p>
+
 # Anti-cheat: the line down the middle
 
 `GSAntiCheatEvent` splits its vocabulary in two and **nothing else in this addon matters as much**:
