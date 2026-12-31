@@ -28,7 +28,7 @@ Read the family [CLAUDE.md](../../CLAUDE.md) first; this file is only what is sp
 | `addons/gs_server_security/console/` | `GSSecurityCommands`: the operator's whole view; `sec_why` is the one |
 | `addons/gs_server_security/cfg/` | `security_rules.example.json`, `ban_feeds.example.json` |
 | `examples/security_selftest.tscn` | the suite, against the real GameSpice Moderation |
-| `examples/cfg_selftest.tscn` | `security.yml` through `GSSecurityConfig.load_cfg` and `GSAntiCheatConfig.load_cfg`: `cfg/addons/gs_server_security/`, `cfg/server/addons/gs_server_security/` over it, the flat `cfg/security.yml` shim (WARN once, removed 2026-12-31) |
+| `examples/cfg_selftest.tscn` | `security.yml` through `GSSecurityConfig.load_cfg` and `GSAntiCheatConfig.load_cfg`: `cfg/addon/gs_server_security/`, `cfg/server/addon/gs_server_security/` over it, the flat `cfg/security.yml` shim (WARN once, removed 2026-12-31) |
 
 ## Running and testing
 
