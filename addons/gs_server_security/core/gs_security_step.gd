@@ -1,6 +1,6 @@
 @tool
 class_name GSSecurityStep
-extends Resource
+extends GSSimSecurityStep
 
 ## One rung of a rule's escalation ladder: warn, then gag briefly, then gag properly, then remove.
 ## A flat rule has one answer for a first offence and a fiftieth. Offences past the last step repeat it, since a ladder that fell back to nothing would reward persistence.
@@ -58,10 +58,3 @@ func to_dictionary() -> Dictionary:
 	if message != "":
 		out["message"] = message
 	return out
-
-
-func describe() -> String:
-	var name := GSSecurityAction.kind_name(action)
-	if GSSecurityAction.takes_duration(action) and duration_sec > 0:
-		return "%s %s" % [name, GSSecurityAction.format_duration(duration_sec)]
-	return name

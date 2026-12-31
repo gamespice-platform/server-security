@@ -1,6 +1,6 @@
 @tool
 class_name GSSecurityRule
-extends Resource
+extends GSSimSecurityRule
 
 ## One thing the guard watches for: "this many of that event, from one subject, within this window", then take the next step on the ladder.
 ## Everything else on it is about not catching the wrong person. Build one with [method of] and set [member steps]; the shipped set is in [GSSecurityPolicy].
@@ -84,56 +84,6 @@ static func of(
 	rule.window_sec = p_window_sec
 	return rule
 
-
-
-## The step for the nth offence, counting from 1.
-## Past the end of the ladder the last step repeats; reverting to nothing would reward persistence.
-func step_for(offence: int) -> GSSecurityStep:
-	if steps.is_empty():
-		return GSSecurityStep.of(action, duration_sec)
-
-	var index := clampi(offence - 1, 0, steps.size() - 1)
-	var step := steps[index]
-
-	if step == null:
-		return GSSecurityStep.of(action, duration_sec)
-
-	return step
-
-
-## Whether this rule declines to act on a session, and why. Empty means it acts.
-func exemption_for(session: GSClientSession) -> String:
-	if session == null:
-		# No session is not an exemption. Most of what a connect or RCON rule
-		# catches has no session by definition, and treating that as exempt
-		# would make those rules unable to fire at all.
-		return ""
-
-	if exempt_immunity > 0 and session.immunity >= exempt_immunity:
-		return "immunity %d" % session.immunity
-
-	for flag in exempt_flags:
-		var name := String(flag).strip_edges()
-		if name == "":
-			continue
-		if session.permissions.has(name):
-			return "holds '%s'" % name
-
-	if grace_sec > 0.0 and float(session.connected_seconds()) < grace_sec:
-		return "connected %ds, grace is %ds" % [
-			session.connected_seconds(), int(grace_sec)
-		]
-
-	return ""
-
-
-func render_reason(count: float, offence: int) -> String:
-	return reason \
-		.replace("{count}", "%.0f" % count) \
-		.replace("{threshold}", str(threshold)) \
-		.replace("{window}", "%.0f" % window_sec) \
-		.replace("{event}", String(event)) \
-		.replace("{offence}", str(offence))
 
 
 

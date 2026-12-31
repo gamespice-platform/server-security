@@ -1,6 +1,6 @@
 @tool
 class_name GSSecurityManager
-extends Node
+extends GSSimSecurityManager
 
 ## The guard: counts what the watchers report, decides, and acts. Place one beside a [GSServer] and it attaches itself; registered as [code]gs_security[/code].
 ## A game reports its own events through [method report] too, which is why the event vocabulary is open.
@@ -186,17 +186,6 @@ func _log_guarding() -> void:
 		)
 
 
-## The durable punishment store, looked up again if it was not there at [method attach].
-## The guard almost always starts before the store exists (the game's module loads after the server boots), and latching null meant every gag and ban silently fell back to the session, undone by reconnecting (docs/rationale.md).
-## Looked up again rather than every time; the cached value is dropped when a game change frees the store.
-func moderation_store() -> Object:
-	if moderation != null and is_instance_valid(moderation):
-		return moderation
-
-	moderation = GSRegistry.get_service(&"gs_moderation")
-	return moderation
-
-
 ## Rebuilds the event index. Call after changing the policy at runtime.
 func _reindex() -> void:
 	_by_event.clear()
@@ -225,183 +214,7 @@ func _reindex() -> void:
 
 
 
-## Whether the guard is counting at all.
-func is_enabled() -> bool:
-	if not _attached or config == null or not config.enabled:
-		return false
-	if server != null and server.console != null:
-		return server.console.get_bool("sv_security", true)
-	return true
-
-
-## Whether it is counting but not acting.
-func is_dry_run() -> bool:
-	if config == null:
-		return true
-	if server != null and server.console != null:
-		return server.console.get_bool("sv_security_dryrun", config.dry_run)
-	return config.dry_run
-
-
-## Reports one event. The entry point for every watcher and for a game's own.
-## Cheap when nothing watches the event: one dictionary lookup and a return.
-func report(event: GSSecurityEvent) -> void:
-	if event == null or not is_enabled():
-		return
-
-	var rules: Array = _by_event.get(event.name, [])
-	if rules.is_empty():
-		return
-
-	_events_seen += 1
-
-	for entry in rules:
-		var rule: GSSecurityRule = entry
-		_evaluate(rule, event)
-
-
-## Convenience for a game: report by name against a session.
-func report_session(
-	event_name: StringName,
-	session: GSClientSession,
-	weight: float = 1.0,
-	detail: Dictionary = {}
-) -> void:
-	if not is_enabled():
-		return
-
-	var rules: Array = _by_event.get(event_name, [])
-	if rules.is_empty():
-		return
-
-	# Built per scope, because the subject depends on the rule: two rules on one event with different scopes
-	# ("this account is spamming", "this address spams from a new account each time") are a supported arrangement.
-	for entry in rules:
-		var rule: GSSecurityRule = entry
-		for subject in GSSecuritySubject.all_of_session(session, rule.scope):
-			var event := GSSecurityEvent.make(event_name, subject, weight, detail)
-			event.session = session
-			if session != null:
-				event.uid = session.uid()
-				event.address = session.address
-			_evaluate(rule, event)
-
-
-## Reports against a bare address, for anything with no session behind it.
-func report_address(
-	event_name: StringName,
-	address: String,
-	weight: float = 1.0,
-	detail: Dictionary = {}
-) -> void:
-	var event := GSSecurityEvent.make(
-		event_name, GSSecuritySubject.for_address(address), weight, detail
-	)
-	event.address = address
-	report(event)
-
-
-func _evaluate(rule: GSSecurityRule, event: GSSecurityEvent) -> void:
-	if event.subject == "":
-		return
-
-	var window: GSSecurityWindow = _windows.get(rule.id)
-	if window == null:
-		window = GSSecurityWindow.new(rule.window_sec)
-		_windows[rule.id] = window
-
-	var count := window.add(event.subject, event.weight)
-
-	if count < float(rule.threshold):
-		return
-
-	var key := "%s|%s" % [rule.id, event.subject]
-	var now := int(Time.get_unix_time_from_system())
-	var state: Array = _offences.get(key, [0, 0])
-
-	var last_trip := int(state[1])
-	if last_trip > 0 and float(now - last_trip) < rule.cooldown_sec:
-		# Inside the cooldown. Without this a rule whose action does not stop the
-		# behaviour — a warning — trips on every subsequent event and walks its
-		# whole ladder in one second, banning somebody over four messages.
-		return
-
-	# The offence counter decays on its own clock, which is not the window's.
-	# The window is how fast the behaviour must be to count at all; this is how
-	# long the server holds it against them.
-	var offence := int(state[0])
-	if last_trip > 0 and rule.offence_memory_sec > 0.0 \
-			and float(now - last_trip) > rule.offence_memory_sec:
-		offence = 0
-
-	offence += 1
-	_offences[key] = [offence, now]
-	_sweep_offences(now)
-
-	_act(rule, event, count, offence)
-
-
-func _act(
-	rule: GSSecurityRule,
-	event: GSSecurityEvent,
-	count: float,
-	offence: int
-) -> void:
-	var step := rule.step_for(offence)
-	var reason := rule.render_reason(count, offence)
-
-	var entry := GSSecurityLedger.Entry.new()
-	entry.at = int(Time.get_unix_time_from_system())
-	entry.rule_id = rule.id
-	entry.event = event.name
-	entry.subject = event.subject
-	entry.count = count
-	entry.threshold = rule.threshold
-	entry.window_sec = rule.window_sec
-	entry.offence = offence
-	entry.action = step.action
-	entry.duration_sec = step.duration_sec
-	entry.detail = event.session.display_name if event.session != null else ""
-
-	var exemption := rule.exemption_for(event.session)
-
-	if exemption != "":
-		entry.withheld = exemption
-	elif not GSSecuritySubject.may_act_on(event.subject):
-		entry.withheld = "protected subject"
-	elif is_dry_run():
-		entry.withheld = "dry run"
-	elif step.action == GSSecurityAction.Kind.NONE:
-		entry.withheld = "rule counts only"
-	else:
-		var applied := GSSecurityAction.apply(
-			step.action,
-			event.subject,
-			step.duration_sec,
-			reason,
-			"security:%s" % rule.id,
-			moderation_store(),
-			server,
-			event.session
-		)
-
-		entry.applied = applied.ok
-		if not applied.ok:
-			entry.withheld = applied.error.message
-		else:
-			acted.emit(event.subject, step.action, step.duration_sec, rule.id)
-
-	# The counter is cleared whatever happened, including in dry run: leaving it would trip the same rule on the next event
-	# and report an escalation the behaviour did not earn, a thousand lines about one person.
-	var window: GSSecurityWindow = _windows.get(rule.id)
-	if window != null:
-		window.clear_subject(event.subject)
-
-	ledger.record(entry)
-	tripped.emit(entry)
-
-	_log(rule, entry)
-	_notify(rule, step, entry, event, reason)
+const _entry_type := GSSecurityLedger.Entry
 
 
 func _log(rule: GSSecurityRule, entry: GSSecurityLedger.Entry) -> void:
@@ -421,65 +234,6 @@ func _log(rule: GSSecurityRule, entry: GSSecurityLedger.Entry) -> void:
 		GSLog.info(CHANNEL, "rule tripped", fields)
 	else:
 		GSLog.debug(CHANNEL, "rule tripped", fields)
-
-
-func _notify(
-	rule: GSSecurityRule,
-	step: GSSecurityStep,
-	entry: GSSecurityLedger.Entry,
-	event: GSSecurityEvent,
-	reason: String
-) -> void:
-	if server == null or server.chat == null:
-		return
-
-	var message := step.message if step.message != "" else reason
-
-	# A player silently unable to type concludes the server is broken. One line
-	# naming what happened turns an automatic punishment into something they can
-	# argue with, which is also what makes a bad rule visible to the operator.
-	if config.notify_subject and entry.applied and event.session != null \
-			and not GSSecurityAction.is_removal(step.action):
-		server.chat.send_system_to(event.session, message)
-
-	if not config.notify_admins:
-		return
-
-	var note := "[guard] %s: %s %s" % [
-		GSSecuritySubject.describe(entry.subject),
-		"would " if not entry.applied else "",
-		GSSecurityStep.of(step.action, step.duration_sec).describe(),
-	]
-
-	for session in server.sessions():
-		if session == event.session:
-			continue
-		if config.notify_flag != "" \
-				and not session.permissions.has(config.notify_flag):
-			continue
-		server.chat.send_system_to(session, note)
-
-
-## Drops offence records nothing could still escalate from.
-## Bounded like the windows: one entry per rule per subject grows with every address that ever tripped anything.
-func _sweep_offences(now: int) -> void:
-	if now - _last_offence_sweep < 300:
-		return
-	_last_offence_sweep = now
-
-	var stale: Array = []
-
-	for key in _offences:
-		var state: Array = _offences[key]
-		var rule_id := String(key).split("|")[0]
-		var rule := policy.find(StringName(rule_id))
-		var memory := rule.offence_memory_sec if rule != null else 86400.0
-
-		if memory > 0.0 and float(now - int(state[1])) > memory:
-			stale.append(key)
-
-	for key in stale:
-		_offences.erase(key)
 
 
 

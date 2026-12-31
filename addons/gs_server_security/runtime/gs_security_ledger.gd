@@ -1,5 +1,5 @@
 class_name GSSecurityLedger
-extends RefCounted
+extends GSSimSecurityLedger
 
 ## What the guard did, and why: the answer behind `sec_why <player>` (which rule, event, count, rung, applied or only would-have-been).
 ## An unexplainable automatic punishment gets lifted or refused blindly, and then the guard is turned off.
@@ -65,16 +65,6 @@ var _applied: int = 0
 
 func _init(p_limit: int = 512) -> void:
 	limit = maxi(16, p_limit)
-
-
-func record(entry: Entry) -> void:
-	_entries.append(entry)
-	_total += 1
-	if entry.applied:
-		_applied += 1
-
-	if _entries.size() > limit:
-		_entries = _entries.slice(_entries.size() - limit)
 
 
 ## Every decision against one subject, oldest first.

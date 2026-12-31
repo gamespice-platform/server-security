@@ -1,6 +1,6 @@
 @tool
 class_name GSSecurityPolicy
-extends Resource
+extends GSSimSecurityPolicy
 
 ## The rule set, and the defaults an operator starts from.
 ## The shipped rules are deliberately timid, every first step a warning: a guard that punishes a friendly community on its defaults gets turned off, and an installed-but-disabled guard is worse than none because somebody believes it protects.
@@ -322,13 +322,6 @@ static func _cheat_trigger() -> GSSecurityRule:
 	rule.steps = [GSSecurityStep.of(GSSecurityAction.Kind.WARN)]
 	return rule
 
-
-
-func find(id: StringName) -> GSSecurityRule:
-	for rule in rules:
-		if rule != null and rule.id == id:
-			return rule
-	return null
 
 
 func add(rule: GSSecurityRule) -> GSResult:

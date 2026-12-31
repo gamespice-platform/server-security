@@ -1,6 +1,6 @@
 @tool
 class_name GSSecurityWatch
-extends Node
+extends GSSimSecurityWatch
 
 ## Wires the guard to everything on the server worth watching: one node rather than five, every source an optional toggle.
 ## Nothing here names GameSpice Chat or GameSpice Auth (optional; a missing class_name fails to parse and the guard would stop existing); they are reached through [GSRegistry] and their signals connected by name.
@@ -282,30 +282,6 @@ func _on_client_state(session: GSClientSession) -> void:
 		)
 
 
-func _on_client_disconnected(session: GSClientSession, _reason: String) -> void:
-	if session == null:
-		return
-
-	var address := GSSecuritySubject.normalise_address(session.address)
-	var began := int(_connected_at.get(address, 0))
-	_connected_at.erase(address)
-
-	if began <= 0:
-		return
-
-	var lasted := int(Time.get_unix_time_from_system()) - began
-
-	# Churn is the pattern no single connection looks wrong in: every one is
-	# legitimate, and the server is still being hammered. A session that reached
-	# SPAWNED and played is not churn however short it was.
-	if float(lasted) <= guard.config.churn_window_sec \
-			and session.spawned_at <= 0:
-		guard.report_address(
-			GSSecurityEvent.CONNECT_CHURN, session.address, 1.0,
-			{"lasted_sec": lasted}
-		)
-
-
 
 func _wire_rcon() -> void:
 	if server.rcon == null:
@@ -314,18 +290,6 @@ func _wire_rcon() -> void:
 	server.rcon.auth_failed.connect(_on_rcon_auth_failed)
 	server.rcon.command_received.connect(_on_rcon_command)
 	_wired.append("rcon")
-
-
-func _on_rcon_auth_failed(address: String, attempts: int) -> void:
-	guard.report_address(
-		GSSecurityEvent.RCON_AUTH_FAILED, address, 1.0, {"attempts": attempts}
-	)
-
-
-func _on_rcon_command(address: String, command: String) -> void:
-	guard.report_address(
-		GSSecurityEvent.RCON_COMMAND, address, 1.0, {"command": command}
-	)
 
 
 
