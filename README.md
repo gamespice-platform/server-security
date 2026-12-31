@@ -2,6 +2,8 @@
 
 Watches what happens on a dedicated server, counts it against rules an operator writes, and escalates (warn, gag, mute, kick, ban) without anybody having to be awake. It also checks join attempts against external ban lists and has server-side anti-cheat checks.
 
+Requires Godot 4.7+.
+
 A GameSpice addon under the MIT licence, built with Claude Code. Run `examples/security_selftest.tscn` headless to see the rules, bans and detectors work. The games in [Zee's Games](https://zeesgames.com) are built on GameSpice addons and run on live servers; none of them vendors this one yet, so treat the thresholds as untuned and keep dry run on. Bug reports go to the [issue tracker](https://github.com/gamespice-platform/server-security/issues).
 
 ## Ships doing nothing
@@ -22,7 +24,7 @@ Every rule starts in dry run. It counts, logs and fills in `sec_status`, and pun
 
 ## Install / Getting started
 
-1. Get [Godot 4.7](https://godotengine.org/download).
+1. Get [Godot 4.7+](https://godotengine.org/download).
 2. Either use [GameSpice Bootstrap](https://github.com/gamespice-platform/bootstrap), which clones every project and links the addons, or copy `addons/gs_server_security/`, [GameSpice Core](https://github.com/gamespice-platform/core)'s `addons/gs_core/` and [GameSpice Server](https://github.com/gamespice-platform/server)'s `addons/gs_server/` into your project and enable gs-server-security in *Project > Project Settings > Plugins*.
 
 ```gdscript
