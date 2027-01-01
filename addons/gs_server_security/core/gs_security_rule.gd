@@ -71,6 +71,7 @@ extends GSSimSecurityRule
 @export var loud: bool = true
 
 
+# hot-script: rules runs when a rule is built or an event is raised. Per-tick work here: WRITE IT IN RUST.
 static func of(
 	p_id: StringName,
 	p_event: StringName,

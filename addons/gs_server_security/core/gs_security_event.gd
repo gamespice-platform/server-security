@@ -88,6 +88,7 @@ var weight: float = 1.0
 var detail: Dictionary = {}
 
 
+# hot-script: rules runs when a rule is built or an event is raised. Per-tick work here: WRITE IT IN RUST.
 static func make(
 	p_name: StringName,
 	p_subject: String,

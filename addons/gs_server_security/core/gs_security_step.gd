@@ -14,6 +14,7 @@ extends GSSimSecurityStep
 @export var message: String = ""
 
 
+# hot-script: rules runs when a rule is built or an event is raised. Per-tick work here: WRITE IT IN RUST.
 static func of(
 	p_action: GSSecurityAction.Kind,
 	p_duration_sec: int = 0,

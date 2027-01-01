@@ -172,6 +172,7 @@ func _examine_message(session: GSClientSession, text: String) -> void:
 		guard.report_session(GSSecurityEvent.CHAT_LINK, session)
 
 
+# hot-script: rules runs when a rule is built or an event is raised. Per-tick work here: WRITE IT IN RUST.
 func _is_duplicate(
 	subject: String, text: String, config: GSSecurityConfig
 ) -> bool:
