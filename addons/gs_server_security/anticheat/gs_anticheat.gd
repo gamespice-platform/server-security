@@ -34,14 +34,9 @@ signal detected(
 
 var guard: GSSecurityManager = null
 
-## peer -> tracking state
-var _tracks: Dictionary = {}
+## Every player's track, the largest values seen and the detectors themselves, which are Rust: they run per tick, command and shot.
+var _watch := GSSimAntiCheatWatch.new()
 
-## Largest values actually seen, for an operator setting thresholds.
-var _peak_speed: float = 0.0
-var _peak_vertical: float = 0.0
-var _peak_tick_distance: float = 0.0
-var _peak_time_ratio: float = 1.0
 var _detections: Dictionary = {}
 
 
@@ -136,6 +131,7 @@ func _audit_rules() -> void:
 
 ## One simulated tick of a player's movement.
 ## [param command] is the controller's input, passed straight back to [member movement_reference] and otherwise unread.
+# native-twin: GSSimAntiCheatWatch.observe_move
 func observe_move(
 	session: GSClientSession,
 	position: Vector3,
@@ -144,217 +140,57 @@ func observe_move(
 	delta: float,
 	command: Variant = null
 ) -> void:
-	if not _running() or not config.watch_movement or session == null:
-		return
-	if delta <= 0.0:
-		return
-
-	var track := _track(session)
-	var previous: Vector3 = track["position"]
-	var had_previous: bool = track["seen"]
-
-	track["position"] = position
-	track["velocity"] = velocity
-	track["seen"] = true
-
-	# The unbypassable check, when the game can supply it: re-run the movement
-	# and compare. Everything below is the envelope fallback.
-	if movement_reference.is_valid() and had_previous:
-		var expected: Variant = movement_reference.call(
-			session, previous, track["last_velocity"], command, delta
-		)
-		if expected is Vector3:
-			var drift := (position - (expected as Vector3)).length()
-			if drift > config.reference_tolerance_m:
-				_report(
-					session, GSAntiCheatEvent.SPEED, drift, {
-						"drift_m": drift,
-						"tolerance_m": config.reference_tolerance_m,
-					}
-				)
-
-	track["last_velocity"] = velocity
-
-	var horizontal := Vector2(velocity.x, velocity.z).length()
-	_peak_speed = maxf(_peak_speed, horizontal)
-	_peak_vertical = maxf(_peak_vertical, velocity.y)
-
-	if config.max_horizontal_speed > 0.0 \
-			and horizontal > config.max_horizontal_speed:
-		_report(session, GSAntiCheatEvent.SPEED, horizontal, {
-			"speed": horizontal, "limit": config.max_horizontal_speed
-		})
-
-	if config.max_vertical_speed > 0.0 and velocity.y > config.max_vertical_speed:
-		_report(session, GSAntiCheatEvent.FLY, velocity.y, {
-			"rise": velocity.y, "limit": config.max_vertical_speed
-		})
-
-	if had_previous:
-		var moved := (position - previous).length()
-		_peak_tick_distance = maxf(_peak_tick_distance, moved)
-
-		if config.max_tick_distance > 0.0 and moved > config.max_tick_distance:
-			_report(session, GSAntiCheatEvent.TELEPORT, moved, {
-				"metres": moved, "limit": config.max_tick_distance
-			})
-
-	if on_ground:
-		track["airborne_sec"] = 0.0
-	else:
-		track["airborne_sec"] = float(track["airborne_sec"]) + delta
-		if config.max_airborne_sec > 0.0 \
-				and float(track["airborne_sec"]) > config.max_airborne_sec:
-			_report(
-				session, GSAntiCheatEvent.FLY, float(track["airborne_sec"]),
-				{"airborne_sec": track["airborne_sec"]}
-			)
-			# Reset, or every subsequent tick of one long jump reports again and
-			# walks an escalation ladder over a single event.
-			track["airborne_sec"] = 0.0
+	_watch.observe_move(
+		self, session, position, velocity, on_ground, delta, command
+	)
 
 
 ## One command from a client, for the timing check.
 ## [param client_delta] is the simulated time the client claims; more than has elapsed is the shape of both a speed hack and a timer cheat.
+# native-twin: GSSimAntiCheatWatch.observe_command
 func observe_command(
 	session: GSClientSession, client_delta: float, sequence: int = -1
 ) -> void:
-	if not _running() or not config.watch_timing or session == null:
-		return
-
-	var track := _track(session)
-	var now := Time.get_ticks_msec()
-
-	if sequence >= 0:
-		var last_seq := int(track["sequence"])
-		if last_seq >= 0 and sequence <= last_seq:
-			# Repeated or reordered. Some of this is ordinary packet loss, which
-			# is why it is an event to be counted rather than acted on directly.
-			_report(session, GSAntiCheatEvent.COMMAND_SEQUENCE, 1.0, {
-				"got": sequence, "last": last_seq
-			})
-		track["sequence"] = sequence
-
-	track["claimed_sec"] = float(track["claimed_sec"]) + client_delta
-
-	var began := int(track["timing_began_ms"])
-	if began <= 0:
-		track["timing_began_ms"] = now
-		return
-
-	var elapsed := float(now - began) / 1000.0
-	if elapsed < config.timing_window_sec:
-		return
-
-	var ratio := float(track["claimed_sec"]) / maxf(elapsed, 0.001)
-	_peak_time_ratio = maxf(_peak_time_ratio, ratio)
-
-	if ratio > config.max_time_ratio:
-		_report(session, GSAntiCheatEvent.TIMING, ratio, {
-			"ratio": ratio, "limit": config.max_time_ratio
-		})
-
-	track["claimed_sec"] = 0.0
-	track["timing_began_ms"] = now
+	_watch.observe_command(self, session, client_delta, sequence)
 
 
 ## One shot. [param cycle_time_sec] is what the weapon says it allows.
+# native-twin: GSSimAntiCheatWatch.observe_shot
 func observe_shot(
 	session: GSClientSession,
 	weapon_id: StringName = &"",
 	cycle_time_sec: float = 0.0
 ) -> void:
-	if not _running() or not config.watch_fire_rate or session == null:
-		return
-
-	var track := _track(session)
-	var now := Time.get_ticks_msec()
-	var key := "fired_%s" % weapon_id
-	var last := int(track.get(key, 0))
-	track[key] = now
-
-	track["shots"] = int(track["shots"]) + 1
-
-	if last <= 0 or cycle_time_sec <= 0.0:
-		return
-
-	var interval := float(now - last) / 1000.0
-	var allowed := cycle_time_sec * config.fire_interval_tolerance
-
-	if interval < allowed:
-		_report(session, GSAntiCheatEvent.FIRE_RATE, 1.0, {
-			"interval_sec": interval,
-			"weapon": String(weapon_id),
-			"allowed_sec": allowed,
-		})
+	_watch.observe_shot(self, session, weapon_id, cycle_time_sec)
 
 
 ## One hit, for the reach check. Distances in metres.
+# native-twin: GSSimAntiCheatWatch.observe_hit
 func observe_hit(
 	session: GSClientSession,
 	distance_m: float,
 	weapon_range_m: float,
 	headshot: bool = false
 ) -> void:
-	if not _running() or session == null:
-		return
-
-	var track := _track(session)
-
-	if headshot:
-		track["headshots"] = int(track["headshots"]) + 1
-
-	if weapon_range_m > 0.0 \
-			and distance_m > weapon_range_m + config.reach_tolerance_m:
-		_report(session, GSAntiCheatEvent.REACH, distance_m, {
-			"distance_m": distance_m, "range_m": weapon_range_m
-		})
-
-	_check_headshot_ratio(session, track)
+	_watch.observe_hit(self, session, distance_m, weapon_range_m, headshot)
 
 
 ## A view-angle change, for the aim detectors. Degrees.
 ## [param to_target_degrees] is the angle to the nearest enemy; pass a large number when none, since a fast turn onto nothing is just looking around.
+# native-twin: GSSimAntiCheatWatch.observe_aim
 func observe_aim(
 	session: GSClientSession,
 	delta_degrees: float,
 	to_target_degrees: float,
 	_delta: float
 ) -> void:
-	if not _running() or not config.watch_aim or session == null:
-		return
-
-	if delta_degrees >= config.snap_degrees \
-			and to_target_degrees <= config.snap_on_target_degrees:
-		_report(session, GSAntiCheatEvent.AIM_SNAP, 1.0, {
-			"degrees": delta_degrees, "off_target": to_target_degrees
-		})
-
-	var track := _track(session)
-
-	if to_target_degrees <= config.snap_on_target_degrees:
-		if int(track["on_target_since_ms"]) <= 0:
-			track["on_target_since_ms"] = Time.get_ticks_msec()
-	else:
-		track["on_target_since_ms"] = 0
+	_watch.observe_aim(self, session, delta_degrees, to_target_degrees)
 
 
 ## Called when a shot is fired, to judge how long the crosshair had been on target.
+# native-twin: GSSimAntiCheatWatch.observe_trigger
 func observe_trigger(session: GSClientSession) -> void:
-	if not _running() or not config.watch_aim or session == null:
-		return
-
-	var track := _track(session)
-	var since := int(track["on_target_since_ms"])
-
-	if since <= 0:
-		return
-
-	var reaction := float(Time.get_ticks_msec() - since)
-	if reaction <= config.trigger_reaction_ms:
-		_report(session, GSAntiCheatEvent.TRIGGERBOT, 1.0, {
-			"reaction_ms": reaction, "limit_ms": config.trigger_reaction_ms
-		})
+	_watch.observe_trigger(self, session)
 
 
 ## What the client says it is running.
@@ -387,32 +223,9 @@ static func _loggable(detail: Dictionary) -> Dictionary:
 	return out
 
 
-func _check_headshot_ratio(session: GSClientSession, track: Dictionary) -> void:
-	var shots := int(track["shots"])
-	if shots < config.headshot_min_shots:
-		return
-
-	var ratio := float(track["headshots"]) / float(shots)
-	if ratio < config.headshot_ratio:
-		return
-
-	_report(session, GSAntiCheatEvent.HEADSHOT_RATIO, 1.0, {
-		"ratio": ratio, "shots": shots
-	})
-
-	# Counted from zero again, or every subsequent shot reports once the ratio
-	# is over — which would walk an escalation ladder in a magazine.
-	track["shots"] = 0
-	track["headshots"] = 0
-
-
-
+# native-twin: GSSimAntiCheatWatch.running
 func _running() -> bool:
-	if config == null or not config.enabled:
-		return false
-	if guard == null or not is_instance_valid(guard):
-		return false
-	return true
+	return _watch.running(self)
 
 
 func _report(
@@ -435,32 +248,10 @@ func _report(
 	guard.report_session(kind, session, magnitude, detail)
 
 
-func _track(session: GSClientSession) -> Dictionary:
-	var key := session.peer_id
-
-	if not _tracks.has(key):
-		_tracks[key] = {
-			"position": Vector3.ZERO,
-			"velocity": Vector3.ZERO,
-			"last_velocity": Vector3.ZERO,
-			"seen": false,
-			"airborne_sec": 0.0,
-			"claimed_sec": 0.0,
-			"timing_began_ms": 0,
-			"sequence": -1,
-			"shots": 0,
-			"headshots": 0,
-			"on_target_since_ms": 0,
-		}
-
-	return _tracks[key]
-
-
 ## Drops a player's tracking state. Call on disconnect, or peers leak.
+# native-twin: GSSimAntiCheatWatch.forget
 func forget(session: GSClientSession) -> void:
-	if session != null:
-		_tracks.erase(session.peer_id)
-
+	_watch.forget(session)
 
 
 func describe() -> Dictionary:
@@ -468,11 +259,11 @@ func describe() -> Dictionary:
 		"enabled": _running(),
 		"dry_run": config.dry_run if config != null else true,
 		"reference": movement_reference.is_valid(),
-		"tracking": _tracks.size(),
+		"tracking": _watch.tracking(),
 		"detections": _detections.duplicate(),
-		"peak_speed": _peak_speed,
-		"peak_tick_distance": _peak_tick_distance,
-		"peak_time_ratio": _peak_time_ratio,
+		"peak_speed": _watch.peak_speed,
+		"peak_tick_distance": _watch.peak_tick_distance,
+		"peak_time_ratio": _watch.peak_time_ratio,
 	}
 
 
@@ -492,29 +283,29 @@ func describe_lines() -> PackedStringArray:
 		else ("envelope only" if config.max_horizontal_speed > 0.0
 			else "NOT CHECKED")
 	))
-	out.append("tracking    %d players" % _tracks.size())
+	out.append("tracking    %d players" % _watch.tracking())
 
 	# The peaks are the point of this listing: they are how an operator sets a
 	# threshold from what their game actually does rather than from a guess.
 	out.append("")
 	out.append("peaks seen (set your limits above these)")
 	out.append("  horizontal speed   %.2f  (limit %s)" % [
-		_peak_speed,
+		_watch.peak_speed,
 		"off" if config.max_horizontal_speed <= 0.0
 			else "%.2f" % config.max_horizontal_speed
 	])
 	out.append("  rise               %.2f  (limit %s)" % [
-		_peak_vertical,
+		_watch.peak_vertical,
 		"off" if config.max_vertical_speed <= 0.0
 			else "%.2f" % config.max_vertical_speed
 	])
 	out.append("  distance per tick  %.2f  (limit %s)" % [
-		_peak_tick_distance,
+		_watch.peak_tick_distance,
 		"off" if config.max_tick_distance <= 0.0
 			else "%.2f" % config.max_tick_distance
 	])
 	out.append("  time ratio         %.3f  (limit %.3f)" % [
-		_peak_time_ratio, config.max_time_ratio
+		_watch.peak_time_ratio, config.max_time_ratio
 	])
 
 	if _detections.is_empty():
