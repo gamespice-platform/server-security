@@ -214,7 +214,7 @@ func _reindex() -> void:
 
 
 
-const _entry_type := GSSecurityLedger.Entry
+var _entry_type: Variant = GSSecurityLedger.Entry
 
 
 func _log(rule: GSSecurityRule, entry: GSSecurityLedger.Entry) -> void:
