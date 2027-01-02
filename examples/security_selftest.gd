@@ -18,6 +18,7 @@ func _run_selftest() -> void:
 	_test_policy_json()
 	_test_chat_detection()
 	_test_couplings()
+	_test_auth_attribution()
 	_test_ban_index()
 	_test_ban_feed_parsing()
 	_test_ban_feed_auth()
@@ -44,6 +45,35 @@ func _run_selftest() -> void:
 
 
 
+func _test_auth_attribution() -> void:
+	print("")
+	_section("[auth failure attribution]")
+
+	guard.policy.add(_rule(&"t_auth", GSSecurityEvent.AUTH_FAILED, 100))
+	guard._reindex()
+	var first := GSClientSession.new()
+	first.state = GSClientSession.State.AUTHENTICATING
+	first.address = "192.0.2.10"
+	var second := GSClientSession.new()
+	second.state = GSClientSession.State.AUTHENTICATING
+	second.address = "192.0.2.11"
+	var subject := GSSecuritySubject.for_address(first.address)
+
+	server._sessions[9001] = first
+	watch._on_auth_rejected("bad_token", "")
+	_check("one handshake in flight is charged",
+		guard.count_for(&"t_auth", subject) == 1.0)
+
+	server._sessions[9002] = second
+	watch._on_auth_rejected("bad_token", "")
+	_check("two addresses in flight charge neither",
+		guard.count_for(&"t_auth", subject) == 1.0)
+
+	server._sessions.erase(9001)
+	server._sessions.erase(9002)
+	_done()
+
+
 func _test_ban_index() -> void:
 	print("")
 	_section("[ban index]")
@@ -52,6 +82,19 @@ func _test_ban_index() -> void:
 	index.add_uid("banned-account", "listed")
 	index.add_address("203.0.113.7", "listed")
 	index.add_address("198.51.100.0/24", "a whole range")
+
+	index.add_address("2001:db8:12::/48", "a v6 range")
+	index.add_address("::/0", "everything")
+	index.add_address("192.0.2.1/", "no bit count")
+	index.add_address("192.0.2.3/0", "everything")
+	index.add_address("192.0.2.2/abc", "not a number")
+	_check("an address in a v6 range is found",
+		index.reason_for_address("2001:db8:12:ffff::1") != "")
+	_check("a longer group is not the same group",
+		index.reason_for_address("2001:db8:123::1") == "")
+	_check("a range with no usable bit count refuses nobody",
+		index.reason_for_address("8.8.8.8") == ""
+		and index.reason_for_address("2606:4700::1") == "")
 
 	_check("a listed account is found",
 		index.reason_for_uid("banned-account") != "")

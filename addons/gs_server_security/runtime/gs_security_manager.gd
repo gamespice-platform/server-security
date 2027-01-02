@@ -310,7 +310,7 @@ func _evaluate(rule: GSSecurityRule, event: GSSecurityEvent) -> void:
 		window = GSSecurityWindow.new(rule.window_sec)
 		_windows[rule.id] = window
 
-	var count := window.add(event.subject, event.weight)
+	var count := window.add(event.subject, event.weight, rule.threshold)
 
 	if count < float(rule.threshold):
 		return

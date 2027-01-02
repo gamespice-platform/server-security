@@ -178,6 +178,9 @@ func _is_duplicate(
 	var now := int(Time.get_unix_time_from_system())
 	var needle := _normalise(text, config)
 
+	# Bounded like the counters: accounts come and go, so the first one tracked makes room.
+	if _recent_text.size() >= GSSecurityWindow.MAX_SUBJECTS and not _recent_text.has(subject):
+		_recent_text.erase(_recent_text.keys()[0])
 	var history: Array = _recent_text.get(subject, [])
 	var live: Array = []
 	var found := false
@@ -386,15 +389,20 @@ func _wire_auth() -> void:
 
 
 func _on_auth_rejected(reason: String, detail: String) -> void:
-	# GameSpice Auth reports why, not who. The address is taken from a session still mid-handshake; when none is, the event is dropped,
-	# since one attributed to nobody ("somebody, somewhere failed") would ban the next person to connect.
+	# GameSpice Auth reports why, not who. The address is taken from the sessions still mid-handshake, and the event is dropped when
+	# there are none or they come from more than one address: a failure charged to the wrong one would punish somebody else.
+	var address := ""
 	for session in server.sessions():
-		if session.state == GSClientSession.State.AUTHENTICATING:
-			guard.report_address(
-				GSSecurityEvent.AUTH_FAILED, session.address, 1.0,
-				{"reason": reason, "detail": detail}
-			)
+		if session.state != GSClientSession.State.AUTHENTICATING:
+			continue
+		if address != "" and address != session.address:
 			return
+		address = session.address
+	if address != "":
+		guard.report_address(
+			GSSecurityEvent.AUTH_FAILED, address, 1.0,
+			{"reason": reason, "detail": detail}
+		)
 
 
 func describe_lines() -> PackedStringArray:

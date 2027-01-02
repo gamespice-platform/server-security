@@ -46,6 +46,11 @@ func _test_windows() -> void:
 	_check("the cap is far above a usable threshold",
 		GSSecurityWindow.MAX_ENTRIES_PER_SUBJECT >= 128)
 
+	var wide := GSSecurityWindow.new(600.0)
+	for i in 320:
+		wide.add("flood", 1.0, 300)
+	_check("a higher threshold raises the cap", wide.peek("flood") == 300.0)
+
 	var expiring := GSSecurityWindow.new(0.1)
 	expiring.add("z", 1.0)
 	OS.delay_msec(150)
@@ -390,6 +395,10 @@ func _test_chat_detection() -> void:
 		w._is_duplicate("uid:d", "Buy my thing!!!", config))
 	_check("a different message is not",
 		not w._is_duplicate("uid:d", "something else entirely", config))
+	for i in GSSecurityWindow.MAX_SUBJECTS + 5:
+		w._is_duplicate("uid:%d" % i, "hello", config)
+	_check("chat history is bounded",
+		w._recent_text.size() <= GSSecurityWindow.MAX_SUBJECTS)
 	w.free()
 	_done()
 

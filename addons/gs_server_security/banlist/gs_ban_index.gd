@@ -13,7 +13,7 @@ var addresses: Dictionary = {}
 ## Array of [base_int, mask_int, bits, reason] for IPv4 ranges.
 var _ranges: Array = []
 
-## Raw IPv6 prefixes as [prefix_text, reason]; matched by string prefix.
+## IPv6 prefixes as [prefix_text, reason]; matched by string prefix on whole groups.
 ## Cruder than the IPv4 path on purpose: full IPv6 arithmetic is a lot of code for what almost no blocklist publishes; a prefix match on the normalised text catches a written-out /64 or /48.
 var _v6_prefixes: Array = []
 
@@ -53,7 +53,8 @@ func add_address(address: String, reason: String) -> void:
 
 func _add_range(cidr: String, reason: String) -> void:
 	var parts := cidr.split("/")
-	if parts.size() != 2:
+	# A range needs a bit count of at least 8, and "::" alone would match every IPv6 address.
+	if parts.size() != 2 or not parts[1].is_valid_int() or int(parts[1]) < 8 or parts[0].strip_edges() == "::":
 		return
 
 	var base := parts[0].strip_edges()
@@ -62,7 +63,7 @@ func _add_range(cidr: String, reason: String) -> void:
 	if base.contains(":"):
 		# IPv6. Kept as the literal prefix up to the last group boundary the
 		# mask covers, and matched as text.
-		_v6_prefixes.append([base.trim_suffix("::"), reason])
+		_v6_prefixes.append([base.trim_suffix("::") + ":", reason])  # perf-lint: allow string_build once per listed range when a feed loads
 		return
 
 	var packed := _ipv4_to_int(base)
@@ -91,7 +92,7 @@ func reason_for_address(address: String) -> String:
 	if text.contains(":"):
 		for entry in _v6_prefixes:
 			var pair: Array = entry
-			if text.begins_with(str(pair[0])):
+			if (text + ":").begins_with(str(pair[0])):
 				return str(pair[1])
 		return ""
 

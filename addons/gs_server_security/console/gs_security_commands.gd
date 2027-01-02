@@ -361,5 +361,6 @@ static func _register_test(guard: GSSecurityManager, console: GSConsole) -> void
 			ctx.reply("sec_status shows what it did."),
 		"Feed the guard synthetic events, to check a rule fires. "
 			+ "sec_test <event> <who> [times]",
-		GSAdminFlags.CHEATS
+		# It punishes whoever it names, so it takes the highest flag.
+		GSAdminFlags.ROOT
 	)

@@ -40,7 +40,7 @@ func _init(p_window_sec: float = 10.0) -> void:
 
 ## Records an event and returns the subject's weight within the window, this one
 ## included.
-func add(subject: String, weight: float = 1.0) -> float:
+func add(subject: String, weight: float = 1.0, threshold: int = 0) -> float:
 	var now := Time.get_ticks_msec()
 	_maybe_sweep(now)
 
@@ -51,9 +51,10 @@ func add(subject: String, weight: float = 1.0) -> float:
 
 	list.append([now, weight])
 
-	if list.size() > MAX_ENTRIES_PER_SUBJECT:
+	# The cap rises with a higher threshold, which could otherwise never trip.
+	if list.size() > maxi(threshold, MAX_ENTRIES_PER_SUBJECT):
 		# Oldest first. They are the ones about to fall out of the window anyway.
-		list = list.slice(list.size() - MAX_ENTRIES_PER_SUBJECT)
+		list = list.slice(list.size() - maxi(threshold, MAX_ENTRIES_PER_SUBJECT))
 		_dropped += 1
 
 	_entries[subject] = list
